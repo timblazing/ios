@@ -1,0 +1,31 @@
+# Throwaway: proves the Theos builds work on GitHub's Mac runner. Releases nothing.
+name: Theos build test
+on:
+  push:
+    branches: [test/github-theos-build]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      THEOS: /Users/runner/theos
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos and the 16.5 SDK
+        run: |
+          brew install ldid xz
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules https://github.com/theos/theos.git "$THEOS"
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          git -C /tmp/sdks sparse-checkout set iPhoneOS16.5.sdk
+          cp -R /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+      - name: Build every app
+        run: |
+          fail=0
+          for d in apps/*/ games/*/; do
+            [[ -f "$d/Makefile" ]] || continue
+            echo "== $d"
+            if (cd "$d" && make package FINALPACKAGE=1 -j3 > /tmp/log 2>&1 && scripts/package-ipa.sh && for a in .theos/_/Applications/*.app; do vtool -show-build "$a/$(basename "$a" .app)" | grep -E 'version|cmd LC_(BUILD|VERSION)' || true; done); then echo "PASS $d"; else tail -40 /tmp/log; echo "FAIL $d"; fail=1; fi
+          done
+          exit $fail
